@@ -1122,7 +1122,7 @@ mut:
 // resolve_static_file maps a request path to the static file and mime type
 // configured for it, or none when no static file matches.
 fn resolve_static_file(static_handler StaticHandler, accept_header string, path string, host string) ?StaticFileResolution {
-	// TODO: handle url parameters properly - for now, ignore them
+			// TODO: handle url parameters properly - for now, ignore them
 	mut asked_path := path
 	if !static_handler.enable_markdown_negotiation && asked_path == '/'
 		&& !static_handler.has_static_file('/') && !static_handler.has_static_file('/index.html')
@@ -1245,6 +1245,20 @@ fn serve_if_static[X](app StaticHandler, mut user_context X, url urllib.URL, hos
 		} else {
 			1048576 // Default: 1MB
 		}, app.static_compression_mime_types)
+
+			if app.enable_markdown_negotiation {
+	mut has_accept := false
+	for value in user_context.res.header.values(.vary) {
+		for token in value.split(',') {
+			if token.trim_space().to_lower() in ['accept', '*'] {
+				has_accept = true
+			}
+		}
+	}
+	if !has_accept {
+		user_context.res.header.add(.vary, 'Accept')
+	}
+}
 
 	if fs_file := resolved.fs_file {
 		user_context.send_fs_file(resolved.mime_type, fs_file.filesystem, fs_file.path)
