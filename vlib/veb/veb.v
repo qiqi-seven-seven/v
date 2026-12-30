@@ -1117,6 +1117,7 @@ mut:
 	file_path string
 	mime_type string
 	fs_file   ?StaticFSFile
+				varies_by_accept = true
 }
 
 // resolve_static_file maps a request path to the static file and mime type
@@ -1135,19 +1136,25 @@ fn resolve_static_file(static_handler StaticHandler, accept_header string, path 
 	}
 
 	// Content negotiation for markdown files (if enabled)
+				varies_by_accept = true
 	if static_handler.enable_markdown_negotiation {
+		markdown_variants := [
+			asked_path + '.md',
+			asked_path + '.html.md',
+			asked_path + '/index.html.md',
+		]
+		for variant in markdown_variants {
+			if static_handler.has_static_file(variant) {
+				varies_by_accept = true
+				break
+			}
+		}
 		if accept_header.contains('text/markdown') {
 			// Try markdown variants in order of priority
-			markdown_variants := [
-				asked_path + '.md',
-				asked_path + '.html.md',
-				asked_path + '/index.html.md',
-			]
-
 			for variant in markdown_variants {
 				if static_handler.has_static_file(variant) {
 					asked_path = variant
-					break
+			break
 				}
 			}
 		}
@@ -1163,6 +1170,7 @@ fn resolve_static_file(static_handler StaticHandler, accept_header string, path 
 		if static_handler.enable_markdown_negotiation {
 			if accept_header.contains('text/markdown')
 				&& static_handler.has_static_file(asked_path + 'index.html.md') {
+				varies_by_accept = true
 				asked_path += 'index.html.md'
 			} else if static_handler.has_static_file(asked_path + 'index.html') {
 				asked_path += 'index.html'
@@ -1202,6 +1210,7 @@ fn resolve_static_file(static_handler StaticHandler, accept_header string, path 
 		return none
 	}
 	resolution.mime_type = mime_type
+				varies_by_accept = true
 	return resolution
 }
 
@@ -1246,6 +1255,19 @@ fn serve_if_static[X](app StaticHandler, mut user_context X, url urllib.URL, hos
 			1048576 // Default: 1MB
 		}, app.static_compression_mime_types)
 
+				varies_by_accept = true
+		mut has_accept := false
+		for value in user_context.res.header.values(.vary) {
+			for token in value.split(',') {
+				if token.trim_space().to_lower() in ['accept', '*'] {
+					has_accept = true
+				}
+			}
+		}
+		if !has_accept {
+			user_context.res.header.add(.vary, 'Accept')
+		}
+	}
 	if fs_file := resolved.fs_file {
 		user_context.send_fs_file(resolved.mime_type, fs_file.filesystem, fs_file.path)
 		return true
@@ -1335,3 +1357,4 @@ fn fast_send_resp(mut conn net.TcpConn, resp http.Response) ! {
 	fast_send_resp_header(mut conn, resp)!
 	send_string(mut conn, resp.body)!
 }
+
